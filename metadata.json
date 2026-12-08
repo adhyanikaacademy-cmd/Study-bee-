@@ -1,0 +1,6 @@
+{
+  "name": "Spidy Academy — EdTech Learning Portal",
+  "description": "Complete interactive EdTech learning platform for batches, recursive lecture folders, HLS video streaming, live classes, e-books library, and mock test series.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

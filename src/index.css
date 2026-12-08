@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Syne', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #09050d;
+    color: #e7e5e4;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.page-bg {
+  background:
+    radial-gradient(800px 600px at 15% -5%, rgba(168, 85, 247, 0.14), transparent 60%),
+    radial-gradient(600px 400px at 90% 80%, rgba(250, 204, 21, 0.05), transparent 50%),
+    #09050d;
+}
+
+.nav-glass {
+  background: rgba(9, 5, 13, 0.78);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-bottom: 1px solid rgba(168, 85, 247, 0.16);
+}
+
+.premium-card {
+  background: linear-gradient(170deg, rgba(22, 11, 34, 0.88) 0%, rgba(12, 5, 18, 0.96) 100%);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(168, 85, 247, 0.16);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.25s ease;
+}
+
+.premium-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(168, 85, 247, 0.5);
+  box-shadow: 0 18px 36px -14px rgba(168, 85, 247, 0.28), 0 0 14px rgba(168, 85, 247, 0.1);
+}
+
+.hide-scroll::-webkit-scrollbar {
+  display: none;
+}
+.hide-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* StudyBee Plyr Player Theme */
+.studybee-player .plyr {
+  width: 100%;
+  height: 100%;
+  --plyr-color-main: #facc15;
+  --plyr-video-control-color: rgba(255, 255, 255, 0.85);
+  --plyr-video-control-color-hover: #ffffff;
+  --plyr-video-control-background-hover: rgba(250, 204, 21, 0.2);
+  --plyr-video-range-thumb-background: #facc15;
+}
+
+.studybee-player video {
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  object-fit: contain;
+  background: #000000;
+}
+
+/* Hide sound / volume controls at the bottom so the progress bar gets full width */
+.studybee-player .plyr [data-plyr="mute"],
+.studybee-player .plyr .plyr__volume {
+  display: none !important;
+}
+
+.studybee-player .plyr__control--overlaid {
+  padding: 18px !important;
+  background: #facc15 !important;
+  color: #000000 !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 4px 20px rgba(250, 204, 21, 0.4) !important;
+}
+
+.studybee-player .plyr__control--overlaid:hover {
+  background: #eab308 !important;
+}
+
+.studybee-player .plyr__control--overlaid svg {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+
+
