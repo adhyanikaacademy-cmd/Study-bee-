@@ -277,7 +277,8 @@ export const BatchWorkspace: React.FC<BatchWorkspaceProps> = ({
 
   const renderVideoCard = (
     item: FolderContentItem,
-    liveMode?: 'live' | 'upcoming' | 'completed'
+    liveMode?: 'live' | 'upcoming' | 'completed',
+    idx = 0
   ) => {
     const isUpcomingLocked = liveMode === 'upcoming' && !item.stream_url;
     const triggerVideoPlay = () => {
@@ -291,9 +292,11 @@ export const BatchWorkspace: React.FC<BatchWorkspaceProps> = ({
       });
     };
 
+    const cardKey = `video-${item.id || 'noid'}-${idx}-${item.title}`;
+
     return (
       <div
-        key={`video-${item.id}-${item.title}`}
+        key={cardKey}
         onClick={triggerVideoPlay}
         className={`premium-card group flex flex-col justify-between overflow-hidden rounded-[20px] ${
           isUpcomingLocked ? 'cursor-default' : 'cursor-pointer'
@@ -302,6 +305,7 @@ export const BatchWorkspace: React.FC<BatchWorkspaceProps> = ({
         <div>
           <div className="relative overflow-hidden bg-[#09050d]">
             <ResilientThumbnail
+              key={`thumb-${cardKey}-${item.thumbnail || 'none'}`}
               src={item.thumbnail}
               alt={item.title}
               variant="video"
@@ -497,7 +501,7 @@ export const BatchWorkspace: React.FC<BatchWorkspaceProps> = ({
                     Video Lectures ({videosList.length})
                   </h2>
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                    {videosList.map((item) => renderVideoCard(item))}
+                    {videosList.map((item, idx) => renderVideoCard(item, undefined, idx))}
                   </div>
                 </section>
               )}
@@ -628,7 +632,7 @@ export const BatchWorkspace: React.FC<BatchWorkspaceProps> = ({
             </div>
           ) : activeLiveList.length > 0 ? (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {activeLiveList.map((item) => renderVideoCard(item, liveSubTab))}
+              {activeLiveList.map((item, idx) => renderVideoCard(item, liveSubTab, idx))}
             </div>
           ) : (
             <div className="rounded-[20px] border border-purple-500/20 bg-[#130a1c]/80 p-12 text-center">

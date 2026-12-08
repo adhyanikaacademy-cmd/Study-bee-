@@ -1023,11 +1023,28 @@ function normalizeFolderContentItem(
     explicitEndMs ?? (startTimeMs && durMs ? startTimeMs + durMs : undefined);
   const liveStatus = detectExplicitLiveStatus(raw) ?? defaultLiveStatus;
 
+  const itemId = String(raw?.id ?? raw?.video_id ?? raw?.folder_id ?? '');
+  let lectureThumb = decorateMediaUrl(raw?.thumbnail ?? raw?.image ?? '');
+  if (
+    lectureThumb &&
+    (lectureThumb.includes('/api/v1/img/') || lectureThumb.includes('/api/media/img/')) &&
+    !lectureThumb.includes('/img/b_')
+  ) {
+    try {
+      const thumbUrlObj = new URL(lectureThumb, window.location.origin);
+      thumbUrlObj.searchParams.set('lec', itemId || 'v');
+      thumbUrlObj.searchParams.set('_cb', '4');
+      lectureThumb = thumbUrlObj.toString();
+    } catch {
+      // Keep original decorated thumbnail if URL parsing fails
+    }
+  }
+
   return {
-    id: String(raw?.id ?? raw?.video_id ?? raw?.folder_id ?? ''),
+    id: itemId,
     title: String(raw?.Title ?? raw?.title ?? raw?.name ?? 'Untitled Item'),
     material_type: materialType,
-    thumbnail: decorateMediaUrl(raw?.thumbnail ?? raw?.image ?? ''),
+    thumbnail: lectureThumb,
     duration: formatDurationLabel(raw?.duration),
     date_and_time:
       raw?.date_and_time ?? raw?.start_time ?? raw?.date ?? raw?.published_at ?? undefined,

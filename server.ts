@@ -1385,21 +1385,18 @@ function rewriteUpstreamUrlsToLocal(content: string, upstreamOrigin: string): st
 
 async function fetchAndCacheImageSub(
   cacheKey: string,
-  upstreamImgSub: string,
+  upstreamImgSubWithQuery: string,
   baseClean: string,
-  partnerKey: string
+  partnerKey: string,
+  authHeader?: string
 ): Promise<CachedImageBinary | null> {
   const now = Date.now();
-  const cached = imageBinaryCache.get(cacheKey) || imageBinaryCache.get(upstreamImgSub);
+  const cached = imageBinaryCache.get(cacheKey);
   if (cached && now < cached.exp) {
-    if (!imageBinaryCache.has(cacheKey)) {
-      setBoundedImageCache(cacheKey, cached);
-    }
     return cached;
   }
 
-  const existingPromise =
-    inFlightImageFetches.get(cacheKey) || inFlightImageFetches.get(upstreamImgSub);
+  const existingPromise = inFlightImageFetches.get(cacheKey);
   if (existingPromise) {
     return existingPromise;
   }
@@ -1410,14 +1407,19 @@ async function fetchAndCacheImageSub(
         if (forceRefreshHandshake) {
           await ensureUpstreamHandshake(new URL(baseClean).origin, true);
         }
-        const imgUrl = new URL(`${baseClean}/img/${upstreamImgSub}`);
+        const cleanSub = upstreamImgSubWithQuery.replace(/^\/+/, '');
+        const imgUrl = new URL(`${baseClean}/img/${cleanSub}`);
         imgUrl.searchParams.set('pkey', partnerKey);
+        const reqHeaders: Record<string, string> = {
+          'X-Partner-Key': partnerKey,
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        };
+        if (authHeader) {
+          reqHeaders['Authorization'] = authHeader;
+        }
         const res = await fetchUpstreamWithHandshake(imgUrl, {
           method: 'GET',
-          headers: {
-            'X-Partner-Key': partnerKey,
-            Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-          },
+          headers: reqHeaders,
         });
         if (!res.ok) return null;
         const ct = (res.headers.get('content-type') || 'image/jpeg').toLowerCase();
@@ -1432,9 +1434,6 @@ async function fetchAndCacheImageSub(
           exp: Date.now() + 12 * 60 * 60_000,
         };
         setBoundedImageCache(cacheKey, entry);
-        if (upstreamImgSub !== cacheKey) {
-          setBoundedImageCache(upstreamImgSub, entry);
-        }
         return entry;
       } catch {
         return null;
@@ -1474,19 +1473,24 @@ async function prewarmBatchThumbnails(baseClean: string, partnerKey: string): Pr
   }
 }
 
-function prewarmImagesFromPayload(rawJson: string, baseClean: string, partnerKey: string): void {
-  const matches = rawJson.match(/\/api\/(?:v1|media)\/img\/([a-zA-Z0-9._~/%+-]+)/g);
+function prewarmImagesFromPayload(
+  rawJson: string,
+  baseClean: string,
+  partnerKey: string,
+  authHeader?: string
+): void {
+  const matches = rawJson.match(/\/api\/(?:v1|media)\/img\/([^"'\s\\<>]+)/g);
   if (!matches || matches.length === 0) return;
   const uniqueSubs = Array.from(
     new Set(
       matches
-        .map((m) => m.replace(/^\/api\/(?:v1|media)\/img\//, '').split('?')[0])
+        .map((m) => m.replace(/^\/api\/(?:v1|media)\/img\//, '').replace(/[?&]mt=[^&]+/g, ''))
         .filter((s) => s && !imageBinaryCache.has(s))
     )
   ).slice(0, 32);
   if (uniqueSubs.length === 0) return;
   Promise.allSettled(
-    uniqueSubs.map((sub) => fetchAndCacheImageSub(sub, sub, baseClean, partnerKey))
+    uniqueSubs.map((sub) => fetchAndCacheImageSub(sub, sub, baseClean, partnerKey, authHeader))
   ).catch(() => {});
 }
 
@@ -1582,7 +1586,8 @@ function normalizeBatchItemServer(raw: any, partnerKey: string, upstreamOrigin?:
   ) {
     const imgSub = normalizedThumb
       .replace(/^\/api\/(?:v1|media)\/img\//, '')
-      .split('?')[0]
+      .replace(/([?&])(pkey|mt)=[^&]+(&?)/g, (_m, p1, _k, p3) => (p3 ? p1 : ''))
+      .replace(/[?&]$/, '')
       .trim();
     if (imgSub && !imgSub.startsWith('b_')) {
       batchIdToUpstreamImgSub.set(batchId, imgSub);
@@ -2062,9 +2067,18 @@ async function handleProxyRequest(
       }
     }
 
-    // Copy safe query parameters (never accept client-supplied pkey or token/mt forwarding)
+    // Copy safe query parameters (never accept client-supplied pkey, token, mt, or client cache-buster params)
     for (const [key, value] of Object.entries(req.query)) {
-      if (key === 'pkey' || key === 'token' || key === 'mt') continue;
+      if (
+        key === 'pkey' ||
+        key === 'token' ||
+        key === 'mt' ||
+        key === '_cb' ||
+        key === 'lec' ||
+        key === 'r'
+      ) {
+        continue;
+      }
       if (typeof value === 'string') {
         targetUrl.searchParams.set(key, value);
       } else if (Array.isArray(value)) {
@@ -2185,37 +2199,39 @@ async function handleProxyRequest(
       return;
     }
 
-    // Ultra-fast in-memory binary image cache for batch & lecture thumbnails (<1ms response time)
+    // Only use in-memory binary image cache for batch cover thumbnails (b_<batchId>.jpg).
+    // Lecture thumbnails bypass imageBinaryCache completely so every lecture always loads its own exact image directly from upstream.
     if (isImgRoute && (req.method === 'GET' || req.method === 'HEAD')) {
       const requestedImgSub =
         mode === 'partner-api'
           ? endpointPathClean.slice('img/'.length)
           : req.path.replace(/^\/api\/media\/img\//, '');
-      let upstreamImgSub = requestedImgSub;
+
       if (requestedImgSub.startsWith('b_')) {
         const bId = requestedImgSub.slice(2).replace(/\.[a-z0-9]+$/i, '');
         if (!batchIdToUpstreamImgSub.has(bId)) {
           await resolveBatchesCatalog(upstreamOrigin, baseClean, partnerKey, headers).catch(() => {});
         }
-        upstreamImgSub = batchIdToUpstreamImgSub.get(bId) || requestedImgSub;
-      }
-      const cachedImg = await fetchAndCacheImageSub(
-        requestedImgSub,
-        upstreamImgSub,
-        baseClean,
-        partnerKey
-      );
-      if (cachedImg) {
-        res.status(200);
-        res.setHeader('Content-Type', cachedImg.contentType);
-        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-        res.setHeader('Content-Length', cachedImg.buf.length);
-        if (req.method === 'HEAD') {
-          res.end();
-        } else {
-          res.end(cachedImg.buf);
+        const upstreamImgSub = batchIdToUpstreamImgSub.get(bId) || requestedImgSub;
+        const cachedImg = await fetchAndCacheImageSub(
+          requestedImgSub,
+          upstreamImgSub,
+          baseClean,
+          partnerKey,
+          authHeader
+        );
+        if (cachedImg) {
+          res.status(200);
+          res.setHeader('Content-Type', cachedImg.contentType);
+          res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+          res.setHeader('Content-Length', cachedImg.buf.length);
+          if (req.method === 'HEAD') {
+            res.end();
+          } else {
+            res.end(cachedImg.buf);
+          }
+          return;
         }
-        return;
       }
     }
 
@@ -2369,7 +2385,10 @@ async function handleProxyRequest(
       if (!existingCd || existingCd.toLowerCase().startsWith('attachment')) {
         res.setHeader('Content-Disposition', 'inline; filename="StudyBee-Notes.pdf"');
       }
-    } else if ((isImgRoute || isChunkRoute) && effectiveStatus === 200) {
+    } else if (isImgRoute) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+    } else if (isChunkRoute && effectiveStatus === 200) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
     }
 
@@ -2465,9 +2484,6 @@ async function handleProxyRequest(
       }
 
       const rewrittenBase = rewriteUpstreamUrlsToLocal(textBody, upstreamOrigin);
-      if (endpointPathClean === 'folder' || endpointPathClean === 'live') {
-        prewarmImagesFromPayload(rewrittenBase, baseClean, partnerKey);
-      }
       if (isM3u8) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         res.setHeader('Pragma', 'no-cache');
